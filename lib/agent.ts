@@ -491,8 +491,33 @@ function runTool(st: LoopState, name: string, args: any, ctx: AgentCtx) {
   return out;
 }
 
+class GeminiModelError extends Error {}
+// Google retires model names often ("no longer available to new users"), so never rely on one hardcoded name:
+// try GEMINI_MODEL, then the rolling "-latest" aliases, then whatever ListModels says this key can use.
 async function runGemini(query: string, key: string, ctx: AgentCtx): Promise<AgentRun> {
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const tried: string[] = [];
+  const base = [process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.0-flash'].filter((m): m is string => !!m);
+  let discovered = false, queue = [...new Set(base)];
+  while (queue.length) {
+    const model = queue.shift()!; tried.push(model);
+    try { return await runGeminiModel(query, key, ctx, model); } catch (e) {
+      if (!(e instanceof GeminiModelError)) throw e;
+      if (!queue.length && !discovered) {
+        discovered = true;
+        try {
+          const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+          const d = await r.json();
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const ok: string[] = (d.models ?? []).filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent') && /gemini-[\d.]+-(flash|pro)(-lite)?$|flash-latest$/.test(m.name)).map((m: any) => String(m.name).replace('models/', ''));
+          queue = ok.filter((m) => !tried.includes(m)).slice(0, 4);
+        } catch { /* ignore */ }
+      }
+      if (!queue.length) throw new Error(`no usable Gemini model (tried ${tried.join(', ')}): ${e.message}`);
+    }
+  }
+  throw new Error('no Gemini model available');
+}
+async function runGeminiModel(query: string, key: string, ctx: AgentCtx, model: string): Promise<AgentRun> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const decls = (TOOL_DEFS as readonly any[]).map((t) => ({ name: t.name, description: t.description, ...(Object.keys(t.input_schema.properties).length ? { parameters: t.input_schema } : {}) }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -504,7 +529,7 @@ async function runGemini(query: string, key: string, ctx: AgentCtx): Promise<Age
       method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, contents, tools: [{ functionDeclarations: decls }], generationConfig: { temperature: 0.2 } }),
     });
-    if (!res.ok) throw new Error(`Gemini API ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) { const msg = `Gemini API ${res.status}: ${(await res.text()).slice(0, 200)}`; throw res.status === 404 || res.status === 400 && /model/i.test(msg) ? new GeminiModelError(msg) : new Error(msg); }
     const data = await res.json();
     const content = data.candidates?.[0]?.content;
     if (!content) throw new Error(`Gemini returned no content (${data.candidates?.[0]?.finishReason ?? data.promptFeedback?.blockReason ?? 'unknown'})`);
