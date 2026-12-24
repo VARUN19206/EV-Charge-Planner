@@ -1,101 +1,144 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { AgentRun, Slots, StationRow, HistoryMsg } from '../../../lib/agent';
+import { getNode, getVehicle } from '../../../lib/data';
+import { MODE_SHORT, inr, fmtMin } from '../../../lib/format';
+import { postJSON } from '../../../lib/client';
+import { bumpStat, useBlocked } from '../../../lib/storage';
 import RouteMap, { MapLegend } from '../../../components/RouteMap';
-import { SendIcon } from '../../../components/Icons';
-import type { AgentRun, AgentStep } from '../../../lib/agent';
-import { getNode } from '../../../lib/data';
-import { MODE_LABEL, fmtMin, inr } from '../../../lib/format';
-import type { Mode } from '../../../lib/ucs';
+import { CompareTable } from '../../../components/ModeCards';
+import { BotIcon, SendIcon } from '../../../components/Icons';
+import { ErrorBox, SampleBadge } from '../../../components/ui';
+
+interface Msg { role: 'user' | 'bot'; text: string; run?: AgentRun }
 
 const EXAMPLES = [
-  'Plan the cheapest trip from Bengaluru to Mysuru in a Nexon EV with 40% battery',
-  'Fastest way from Bangalore to Hassan, XUV400, 60% charge',
-  'I have a Tiago EV at 30%. Eco-friendly route Mysore to Tumakuru?',
-  'Go from Kanakapura to Chamarajanagar with 50% battery',
+  'Find the cheapest route from Bengaluru to Mysuru',
+  'I have 30% battery. Can I reach my destination?',
+  'Find charging stations along my journey',
+  'Compare the cheapest and fastest routes',
+  'Which charging station is more economical?',
+  'Explain why this route is recommended',
 ];
-const KIND = {
-  perceive: ['Perceive', '#1f63e6'], think: ['Think', '#7c3aed'], tool: ['Act', '#d97706'], observe: ['Observe', '#0e9f6e'], answer: ['Answer', '#16a34a'],
-} as const;
+const STARTERS = ['Cheapest route from Bengaluru to Mysuru with a Nexon at 40%', 'Can a Tiago at 30% reach Hassan from Bengaluru?', 'Stations near Madikeri', 'What EVs do you know?'];
 
-const j = (x: unknown) => JSON.stringify(x, null, 1);
+function Stations({ rows }: { rows: StationRow[] }) {
+  return (
+    <div className="tablewrap" style={{ marginTop: 10 }}>
+      <table className="t"><thead><tr><th>Station</th><th>Place</th><th>₹/kWh</th><th>kW</th><th>Fee</th>{rows.some((r) => r.totalCost !== undefined) && <th>Cost</th>}<th>Status</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.id}><td><b>{r.usedInPlan ? '★ ' : ''}{r.name}</b></td><td>{r.place}</td><td>{r.pricePerKwh}</td><td>{r.kw}</td><td>{r.sessionFee ? `₹${r.sessionFee}` : '–'}</td>
+            {rows.some((x) => x.totalCost !== undefined) && <td>{r.totalCost !== undefined ? inr(r.totalCost) : ''}</td>}
+            <td><span className={`pill ${r.status === 'available' ? 'green' : 'red'}`}>{r.status}</span></td></tr>))}
+        </tbody></table>
+    </div>
+  );
+}
 
-export default function AgentPage() {
-  const [q, setQ] = useState(EXAMPLES[0]);
-  const [run, setRun] = useState<AgentRun | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const ask = async (text = q) => {
-    if (!text.trim()) return;
-    setLoading(true); setError(''); setRun(null);
-    try {
-      const r = await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: text }) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Request failed');
-      setRun(d);
-    } catch (e) { setError(String(e instanceof Error ? e.message : e)); }
-    setLoading(false);
-  };
-
-  const plan = run?.plan;
+function RunView({ run, onReply }: { run: AgentRun; onReply: (t: string) => void }) {
+  const plan = run.plan;
   return (
     <>
-      <h1 className="page-title">AI Trip Agent</h1>
-      <p className="page-sub">Describe your trip in plain English. The agent calls the UCS planner as a tool, compares options and explains its choice.</p>
-
-      <div className="card">
-        <textarea className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. Cheapest trip from Bengaluru to Mysuru in a Nexon EV with 40% battery"
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) ask(); }} />
-        <div className="row" style={{ marginTop: 12, justifyContent: 'space-between', alignItems: 'center' }}>
-          <div className="chips" style={{ margin: 0, flex: 1 }}>{EXAMPLES.map((e) => <button key={e} className="chip" onClick={() => { setQ(e); ask(e); }}>{e.length > 46 ? e.slice(0, 44) + '…' : e}</button>)}</div>
-          <button className="btn" onClick={() => ask()} disabled={loading}>{loading ? <span className="spinner" /> : <SendIcon style={{ width: 16, height: 16 }} />}Ask agent</button>
-        </div>
-      </div>
-
-      {error && <div className="err mt">{error}</div>}
-
-      {run && (
-        <div className="grid2 mt" style={{ gridTemplateColumns: 'minmax(300px, 1fr) minmax(320px, 1.1fr)', alignItems: 'start' }}>
-          <div className="card">
-            <div className="head"><h3>Agent reasoning</h3><span className={`pill ${run.engine === 'rule-based' ? 'blue' : 'purple'}`}>{run.engine === 'gemini' ? 'Gemini function-calling' : run.engine === 'claude' ? 'Claude tool-use' : 'Rule-based engine'}</span></div>
-            {run.note && <div className="err" style={{ marginBottom: 12 }}>{run.note}</div>}
-            <div className="tl">
-              {run.steps.map((s: AgentStep, i) => {
-                const [label, color] = KIND[s.kind];
-                return (
-                  <div className="s" key={i}>
-                    <span className="dot" style={{ background: color }}>{i + 1}</span>
-                    <div className="body"><b>{label}: {s.title}</b>
-                      {s.tool && <div className="hint mono">{s.tool}({JSON.stringify(s.input)})</div>}
-                      {s.detail && s.kind !== 'answer' && <pre>{s.detail}</pre>}
-                      {s.output !== undefined && <pre>{j(s.output)}</pre>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div className="card"><div className="head"><h3>Recommendation</h3></div><div className="answer">{run.answer}</div></div>
-            {plan?.ok && (
-              <div className="card">
-                <div className="head"><h3>{getNode(plan.from!)?.name} → {getNode(plan.to!)?.name}</h3><span className="pill green">{MODE_LABEL[plan.mode]}</span></div>
-                <RouteMap path={plan.path} stopNodes={plan.stops.map((s) => s.node)} from={plan.from} to={plan.to} />
-                <MapLegend />
-                {run.alternatives && (
-                  <div className="tablewrap" style={{ marginTop: 12 }}>
-                    <table className="t"><thead><tr><th>Mode</th><th>Cost</th><th>Time</th><th>Stops</th><th>UCS states</th></tr></thead>
-                      <tbody>{(['cheapest', 'fastest', 'eco'] as Mode[]).map((m) => { const a = run.alternatives![m]; return a.ok ? (
-                        <tr key={m}><td><b>{MODE_LABEL[m]}</b></td><td>{inr(a.totals.chargingCost)}</td><td>{fmtMin(a.totals.totalMin)}</td><td>{a.stops.length}</td><td className="mono">{a.stats.expanded}</td></tr>) : <tr key={m}><td>{MODE_LABEL[m]}</td><td colSpan={4}>infeasible</td></tr>; })}</tbody></table>
-                  </div>
-                )}
-              </div>
-            )}
+      <div className="answer">{run.answer}</div>
+      {run.note && <div className="hint" style={{ marginTop: 8 }}>{run.note}</div>}
+      {plan?.ok && (
+        <div style={{ marginTop: 12 }}>
+          <RouteMap path={plan.path} legs={plan.legs} stops={plan.stops.map((s) => ({ node: s.node }))} from={plan.from} to={plan.to} showStations compact />
+          <MapLegend />
+          <div className="kv" style={{ marginTop: 10 }}>
+            <div><span>Distance</span><b>{plan.totals.distanceKm} km</b></div><div><span>Time</span><b style={{ fontSize: 15 }}>{fmtMin(plan.totals.totalMin)}</b></div>
+            <div><span>Charging cost</span><b>{inr(plan.totals.chargingCost)}</b></div><div><span>Stops · arrive</span><b>{plan.stops.length} · {plan.totals.arrivalSocPct.toFixed(0)}%</b></div>
           </div>
         </div>
       )}
-      {!run && !loading && <p className="hint mt">Tip: without an API key the agent uses a built-in rule-based brain. Set <span className="mono">GEMINI_API_KEY</span> in Vercel to let a Gemini model drive the same tools.</p>}
+      {run.alternatives && <div style={{ marginTop: 12 }}><CompareTable plans={run.alternatives} /></div>}
+      {run.stations && run.stations.length > 0 && <><Stations rows={run.stations} /><div style={{ marginTop: 6 }}><SampleBadge /></div></>}
+      {run.explanation && <ul className="expl">{run.explanation.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>}
+      {run.steps.length > 0 && (
+        <details>
+          <summary>How I worked this out ({run.steps.length} steps · {run.engine})</summary>
+          <div className="tl" style={{ marginTop: 10 }}>
+            {run.steps.map((s, i) => (
+              <div className="s" key={i}>
+                <span className="dot" style={{ background: s.kind === 'tool' ? '#1f63e6' : s.kind === 'observe' ? '#16a34a' : s.kind === 'answer' ? '#7c3aed' : '#94a3b8' }}>{i + 1}</span>
+                <div className="body"><b>{s.title}</b>{s.detail && <div className="hint">{s.detail}</div>}
+                  {s.tool && <div className="mono">{s.tool}({JSON.stringify(s.input)})</div>}</div>
+              </div>))}
+          </div>
+        </details>
+      )}
+      {run.quickReplies && run.quickReplies.length > 0 && <div className="chips">{run.quickReplies.map((q) => <button key={q} type="button" className="chip" onClick={() => onReply(q)}>{q}</button>)}</div>}
+    </>
+  );
+}
+
+export default function AgentPage() {
+  const blocked = useBlocked();
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [slots, setSlots] = useState<Slots>({});
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [engine, setEngine] = useState('');
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [msgs, loading]);
+
+  const send = async (text: string) => {
+    const q = text.trim();
+    if (!q || loading) return;
+    setInput(''); setError('');
+    const history: HistoryMsg[] = msgs.slice(-8).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text }));
+    setMsgs((m) => [...m, { role: 'user', text: q }]); setLoading(true);
+    const r = await postJSON<AgentRun>('/api/agent', { query: q, slots, history, blockedStations: blocked });
+    setLoading(false);
+    if (!r.ok) { setError(r.error); return; }
+    bumpStat('agentQueries');
+    setSlots({ ...r.data.slots }); setEngine(r.data.engine);
+    setMsgs((m) => [...m, { role: 'bot', text: r.data.answer, run: r.data }]);
+  };
+  const reset = () => { setMsgs([]); setSlots({}); setError(''); setEngine(''); };
+
+  return (
+    <>
+      <h1 className="page-title">AI Travel Assistant</h1>
+      <p className="page-sub">Ask in plain English. The agent extracts your trip, asks for anything missing, then calls the real planner, station finder and explainer.</p>
+      <div className="chatwrap">
+        <div className="card">
+          <div className="chat" role="log" aria-live="polite">
+            {msgs.length === 0 && (
+              <div className="msg bot"><span className="av"><BotIcon /></span><div className="bubble">
+                Hi! Tell me where you are going. For example:
+                <div className="chips">{STARTERS.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}</div>
+              </div></div>
+            )}
+            {msgs.map((m, i) => m.role === 'user'
+              ? <div className="msg user" key={i}><div className="bubble">{m.text}</div></div>
+              : <div className="msg bot" key={i}><span className="av"><BotIcon /></span><div className="bubble"><RunView run={m.run!} onReply={send} /></div></div>)}
+            {loading && <div className="msg bot"><span className="av"><BotIcon /></span><div className="bubble"><span className="typing"><i /><i /><i /></span></div></div>}
+            <div ref={end} />
+          </div>
+          {error && <div style={{ marginTop: 10 }}><ErrorBox>{error}</ErrorBox></div>}
+          <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+            <input className="input" value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. Cheapest route from Mysuru to Hassan, Nexon, 35% battery" aria-label="Message the assistant" maxLength={500} />
+            <button className="btn" type="submit" disabled={loading || !input.trim()}>Send <SendIcon /></button>
+          </form>
+        </div>
+
+        <div className="stack">
+          <div className="card">
+            <div className="head"><h3>What I understood</h3><button type="button" className="chip" onClick={reset}>New chat</button></div>
+            {[['From', slots.from ? getNode(slots.from)?.name : undefined], ['To', slots.to ? getNode(slots.to)?.name : undefined], ['EV', slots.vehicleId ? getVehicle(slots.vehicleId)?.name : undefined],
+              ['Battery', slots.socPct !== undefined ? `${slots.socPct}%` : undefined], ['Reserve', slots.reservePct !== undefined ? `${slots.reservePct}%` : undefined], ['Journey type', slots.mode ? MODE_SHORT[slots.mode] : undefined]].map(([k, v]) => (
+              <div className="slotrow" key={k as string}><span>{k}</span><b>{v ?? <span style={{ color: '#b0b9cf', fontWeight: 400 }}>not set</span>}</b></div>))}
+            {engine && <p className="hint" style={{ marginTop: 10 }}>Engine: <span className="pill purple">{engine}</span></p>}
+          </div>
+          <div className="card">
+            <div className="head"><h3>Try asking</h3></div>
+            <div className="chips" style={{ marginTop: 0 }}>{EXAMPLES.map((e) => <button key={e} type="button" className="chip" onClick={() => send(e)}>{e}</button>)}</div>
+            <p className="hint" style={{ marginTop: 12 }}>Without a Gemini or Claude API key the assistant runs in rule-based mode. It still calls the same planner functions.</p>
+          </div>
+        </div>
+      </div>
     </>
   );
 }

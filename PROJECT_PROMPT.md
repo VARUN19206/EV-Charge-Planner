@@ -1,30 +1,38 @@
-# Handoff prompt — paste this into any AI coding tool (Claude Code, Cursor, ChatGPT, Gemini…) to continue the project
+# Handoff prompt — paste into any AI coding tool (Claude Code, Cursor, ChatGPT, Gemini…) to continue the project
 
-You are continuing an existing project. Read the files first, then help me with the task at the bottom.
+You are continuing an existing project. Read the files first, then help with the task at the bottom. Do not rebuild from scratch; preserve the design and working features.
 
 ## Project
-**EV Charge Planner** — college assessment, Group 12.
-Topic given by teacher: **"Cheapest-path planner for EV charging stops with charging cost using UCS"**, to be built as an **agentic AI** application.
+**EV Charge Planner — Agentic AI + Uniform Cost Search**. College assessment, Group 12. Topic: "Cheapest-path planner for EV charging stops with charging cost using UCS", built as an agentic AI app.
 Team: Tharun L (4PM24CS168), Varun H (4PM24CS175), Venkatesh Doranalli (4PM24CS177), Sultanuddin Badsha Peerzade (4PM25CS415).
 
-## Stack and deployment
-Next.js 14 App Router, React 18, TypeScript, plain CSS (`app/globals.css`). No database, no map tiles, no required env vars. Deploys to Vercel with default settings. Optional env var `GEMINI_API_KEY` (and `GEMINI_MODEL`, default gemini-2.5-flash) switches the agent from the rule-based engine to a Gemini function-calling loop; `ANTHROPIC_API_KEY` does the same with Claude. Failures fall back to rule-based. Never commit keys.
+## Stack
+Next.js 14 App Router, React 18, TypeScript, plain CSS (`app/globals.css`). No database, no map tiles. Deploys to Vercel with default settings. Optional env vars: `GEMINI_API_KEY` (+ `GEMINI_MODEL`, default gemini-2.5-flash) or `ANTHROPIC_API_KEY` to let an LLM drive the agent via tool calling; otherwise (or on failure) the rule-based engine runs. Never commit keys.
 
 ## Architecture
-- `lib/data.ts` — 17-city road graph (Bengaluru–Mysuru region), 20 charging stations (₹/kWh, kW, session fee, renewable %), 5 EV models, `resolvePlace()` with aliases (Bangalore, Mysore…).
-- `lib/ucs.ts` — the core algorithm. **UCS over states (place, battery level in 0.5 kWh units, justCharged flag)** with a binary min-heap. Moves: DRIVE (energy use, never below safety reserve, adds time) and CHARGE (to any higher level at a station: fee + ₹/kWh×kWh, time with 80% taper). Mode weights: `cheapest` (money, tiny time tie-break), `fastest` (time), `eco` (money + CO₂ penalty). Returns path, legs, stops, totals, search stats and the first 15 expansions (`trace`). `compareModes()` runs all three.
-- `lib/agent.ts` — agent loop: perceive → think → act (tools) → observe → reflect → answer. Tools: `resolve_place`, `list_vehicles`, `find_stations`, `plan_route`, `compare_modes` (all call the UCS code, nothing is invented). Engines: `runGemini()` (Google AI Studio generateContent function-calling loop), `runClaude()` (Anthropic tool-use loop) and `runRuleBased()` (regex parsing of places/vehicle/battery/priority; works offline). Chain: Gemini → Claude → rule-based.
-- `app/api/plan/route.ts` (POST → three plans) and `app/api/agent/route.ts` (POST `{query}` → AgentRun).
-- UI (matches the mockup: light hero landing page + navy-sidebar dashboard): `app/page.tsx` landing; `app/(app)/dashboard|planner|agent|stations|group/page.tsx`; `components/RouteMap.tsx` (SVG map), `components/Sidebar.tsx`, `components/Icons.tsx`.
-- `lib/trips.ts` — saved trips in localStorage (dashboard totals start from demo seed values).
-- `scripts/test-ucs.ts` — `npm test` verifies UCS against an independent brute force (all simple paths + charging DP). All cases pass.
+- `lib/data.ts` — 90 places (all 31 Karnataka district HQs + towns/highway hubs + South & West India cities), 129 road links, 152 SAMPLE stations (price, kW, fee, renewable %, connectors, status), 9 EVs, `resolvePlace()` (aliases, district names), `suggestPlaces()` ("did you mean").
+- `lib/ucs.ts` — UCS over (place, battery level in 0.5 kWh units, justCharged) with a binary heap. DRIVE (energy = km·kWh/km·terrain, never below reserve) and CHARGE (fee + ₹/kWh·kWh, 50% power taper above 80%). Modes: cheapest (₹), fastest (minutes), eco (kg CO₂ = kWh/0.92 × 0.71 × (1−renewable)). `planRoute`, `compareModes`, `chargeEstimate`, plain-language diagnosis of infeasible trips.
+- `lib/explain.ts` — "why this route": re-runs the planner (e.g. with a stop's station blocked) to compute real alternatives.
+- `lib/agent.ts` — tools (resolve_place, list_vehicles, get_vehicle_info, find_stations_near, stations_along_route, compare_stations, check_reachability, plan_route, compare_modes, explain_route); slots + multi-turn memory; engines Gemini → Claude → rule-based.
+- `lib/validate.ts`, `lib/storage.ts` (localStorage: saved trips, blocked stations, stats), `lib/client.ts`, `lib/format.ts`.
+- API: `/api/plan`, `/api/explain`, `/api/compare-vehicles`, `/api/agent`.
+- UI: `app/page.tsx` landing (+ `components/HeroArt.tsx` (SVG fallback) + `components/Hero3D.tsx` (three.js scene, model `public/models/car.glb` = "Car Concept", CC BY 4.0, Eric Chadwick / Khronos Group), optional media `public/hero-ev.mp4`/`.jpg`); `app/(app)/dashboard|planner|agent|stations|trips|vehicles|about`; `components/RouteMap.tsx` (interactive SVG: pan, zoom, hover, click), `PlanView`, `ModeCards`, `PlaceSelect`, `Sidebar`.
+- `scripts/test-ucs.ts` — `npm test` (~1,200 checks; independent reference search + exhaustive path enumeration + invariants + agent tests).
 
 ## Status
-Working: landing page, dashboard, planner with 3 route options + map + stop table + "How UCS searched" trace, AI agent page with reasoning timeline, stations page with map, group page. Build passes (`npm run build`), tests pass.
-Known limits: sample (not real) distances/prices; schematic SVG map; linear energy model; Login/Register are placeholders.
+All 12 areas of the enhancement spec are implemented and tested. `/group` redirects to `/about` (the mock groups dashboard was removed on request).
 
-## Rules for changes
-Keep UCS correct (non-negative costs; run `npm test` after touching `lib/ucs.ts` or `lib/data.ts`). Keep it deployable on Vercel without extra services. Keep the UI style (navy sidebar, blue primary, rounded white cards).
+## Known limitations
+Station data is sample data (no live API); India = South & West starter network; linear energy model; browser-only persistence; Gemini/Claude engines need a key and have not been exercised live by the original author.
+
+## Ideas / next tasks
+Live station data (OpenChargeMap), real distances (OSRM), real map tiles (Leaflet), user accounts (Postgres), toll costs, A* heuristic, more states.
 
 ## My task now
-<describe what you want next, e.g. "add real maps with Leaflet", "add A* and compare node expansions with UCS", "add login with Neon Postgres", "write my viva report and PPT">
+(Write here what you want to change next.)
+
+## Update: dark glass UI
+Root `/` redirects to `/dashboard`. Theme is `app/theme.css` (override layer). New `/compare` page, `components/Charts.tsx`, `components/Topbar.tsx`, flagged demo-trip seeding in `lib/storage.ts` (`seedDemoTripsOnce`, `clearDemoTrips`). CO₂ saved assumes petrol = 0.12 kg/km. Station data remains SAMPLE.
+
+## Update: auth
+`/login`, `/register`, `/forgot-password` (route group `app/(auth)`), `lib/auth.ts` (browser-local accounts, PBKDF2 hashes, security-question reset, no email), `components/AuthGuard.tsx` wraps `app/(app)/layout.tsx`. Upgrade path: swap `lib/auth.ts` for a real auth provider + DB.

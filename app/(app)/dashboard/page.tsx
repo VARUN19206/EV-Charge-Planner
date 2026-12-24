@@ -1,81 +1,138 @@
 'use client';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import RouteMap from '../../../components/RouteMap';
-import { CarIcon, CoinIcon, LeafIcon, RouteIcon } from '../../../components/Icons';
-import { getNode } from '../../../lib/data';
-import { clearTrips, loadTrips, type SavedTrip } from '../../../lib/trips';
-import { inr } from '../../../lib/format';
+import { useRouter } from 'next/navigation';
+import { STATIONS, getNode, getVehicle } from '../../../lib/data';
+import { planRoute, type Mode } from '../../../lib/ucs';
+import { fmtMin, inr } from '../../../lib/format';
+import { clearDemoTrips, seedDemoTripsOnce, useProfileName, useTrips, useBlocked, type SavedTrip } from '../../../lib/storage';
+import { LineChart, Spark } from '../../../components/Charts';
+import Hero3D from '../../../components/Hero3D';
+import { BoltIcon, ChartIcon, ChevronIcon, FlagIcon, HistoryIcon, LeafIcon, PinIcon, PlugIcon, RoadIcon, RupeeIcon, ScaleIcon, BotIcon, TimerIcon } from '../../../components/Icons';
+import { EmptyState } from '../../../components/ui';
 
-// Demo history shown until the user saves their own trips.
-const SEED = { trips: 12, cost: 845, co2: 24, km: 586 };
-const SEED_WEEKS = [520, 640, 780, 760, 830, 960, 1010, 1080];
-const SEED_TRIP: SavedTrip = { id: 'seed', from: 'bengaluru', to: 'mysuru', date: '2026-12-14T09:00:00Z', km: 147, cost: 120, co2: 3.1, mode: 'cheapest', path: ['bengaluru', 'ramanagara', 'channapatna', 'maddur', 'mandya', 'srirangapatna', 'mysuru'] };
+const PETROL_KG_PER_KM = 0.12; // typical petrol hatchback tailpipe CO2, used for the "CO2 saved" estimate
+const MONTHS = 5;
+const PIN_COLORS = ['#4ade80', '#4f8cff', '#a78bfa'];
+const PRICE_GRAD = ['linear-gradient(90deg,#16a34a,#4ade80)', 'linear-gradient(90deg,#2563eb,#38bdf8)', 'linear-gradient(90deg,#6d28d9,#a78bfa)'];
+type Metric = 'trips' | 'cost' | 'km';
 
-function Chart({ data }: { data: number[] }) {
-  const W = 520, H = 190, P = 28, max = Math.max(1500, ...data);
-  const pts = data.map((v, i) => [P + (i / (data.length - 1)) * (W - 2 * P), H - P - (v / max) * (H - 2 * P)] as const);
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
-  const area = `${line} L${pts[pts.length - 1][0]} ${H - P} L${pts[0][0]} ${H - P} Z`;
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }} role="img" aria-label="Charging cost trend">
-      <defs><linearGradient id="ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1f63e6" stopOpacity=".25" /><stop offset="1" stopColor="#1f63e6" stopOpacity="0" /></linearGradient></defs>
-      {[0, 500, 1000, 1500].map((g) => { const y = H - P - (g / max) * (H - 2 * P); return <g key={g}><line x1={P} x2={W - P} y1={y} y2={y} stroke="#e3e9f6" /><text x={P - 6} y={y + 4} fontSize="10" textAnchor="end" fill="#5b6785">{g}</text></g>; })}
-      <path d={area} fill="url(#ar)" /><path d={line} fill="none" stroke="#1f63e6" strokeWidth="2.5" strokeLinejoin="round" />
-      {pts.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3.5" fill="#1f63e6" stroke="#fff" strokeWidth="1.5" />)}
-      {pts.map(([x], i) => <text key={i} x={x} y={H - 8} fontSize="10" textAnchor="middle" fill="#5b6785">W{i + 1}</text>)}
-    </svg>
-  );
+function monthBuckets(trips: SavedTrip[]) {
+  const now = new Date();
+  const keys = Array.from({ length: MONTHS }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - (MONTHS - 1 - i), 1); return { y: d.getFullYear(), m: d.getMonth(), label: d.toLocaleString('en-US', { month: 'short' }) }; });
+  const b = keys.map(() => ({ trips: 0, cost: 0, km: 0, co2: 0, saved: 0 }));
+  for (const t of trips) {
+    if (!t.plan.ok) continue;
+    const d = new Date(t.createdAt), i = keys.findIndex((k) => k.y === d.getFullYear() && k.m === d.getMonth());
+    if (i < 0) continue;
+    b[i].trips++; b[i].cost += t.plan.totals.chargingCost; b[i].km += t.plan.totals.distanceKm; b[i].co2 += t.plan.totals.co2kg;
+    b[i].saved += Math.max(0, t.plan.totals.distanceKm * PETROL_KG_PER_KM - t.plan.totals.co2kg);
+  }
+  return { labels: keys.map((k) => k.label), b };
+}
+const pctChange = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null);
+function Delta({ cur, prev }: { cur: number; prev: number }) {
+  const p = pctChange(cur, prev);
+  if (p === null) return <span className="delta flat">this month: {cur ? 'new' : '–'}</span>;
+  return <span className={`delta ${p > 0 ? 'up' : p < 0 ? 'down' : 'flat'}`}>{p > 0 ? '↑ +' : p < 0 ? '↓ ' : ''}{p}%</span>;
 }
 
 export default function Dashboard() {
-  const [trips, setTrips] = useState<SavedTrip[]>([]);
-  useEffect(() => { setTrips(loadTrips()); }, []);
+  const router = useRouter(), name = useProfileName(), trips = useTrips(), blocked = useBlocked();
+  const [metric, setMetric] = useState<Metric>('trips');
+  useEffect(() => { seedDemoTripsOnce(); }, []);
 
-  const totals = trips.reduce((a, t) => ({ trips: a.trips + 1, cost: a.cost + t.cost, co2: a.co2 + t.co2, km: a.km + t.km }), { ...SEED });
-  const recent = trips[0] ?? SEED_TRIP;
-  const series = [...SEED_WEEKS, ...trips.slice().reverse().map((t, i) => SEED_WEEKS[SEED_WEEKS.length - 1] + (i + 1) * 40 + t.cost)].slice(-8);
-  const stats = [
-    { cls: 'blue', Icon: CarIcon, c: '#1f63e6', l: 'Total Trips', v: String(totals.trips) },
-    { cls: 'green', Icon: CoinIcon, c: '#16a34a', l: 'Charging Cost', v: inr(totals.cost) },
-    { cls: 'purple', Icon: LeafIcon, c: '#7c3aed', l: 'CO₂ Saved', v: `${Math.round(totals.co2)} kg` },
-    { cls: 'amber', Icon: RouteIcon, c: '#d97706', l: 'Total Distance', v: `${Math.round(totals.km)} km` },
-  ];
+  const { labels, b } = useMemo(() => monthBuckets(trips), [trips]);
+  const cur = b[MONTHS - 1], prev = b[MONTHS - 2];
+  const totalCost = trips.reduce((a, t) => a + (t.plan.ok ? t.plan.totals.chargingCost : 0), 0);
+  const totalSaved = trips.reduce((a, t) => a + (t.plan.ok ? Math.max(0, t.plan.totals.distanceKm * PETROL_KG_PER_KM - t.plan.totals.co2kg) : 0), 0);
+  const avail = STATIONS.filter((s) => s.status === 'available' && !blocked.includes(s.id)).length;
+  const prices = useMemo(() => { const bins = Array(10).fill(0); STATIONS.forEach((s) => { bins[Math.min(9, Math.max(0, Math.floor(s.pricePerKwh) - 13))]++; }); return bins; }, []);
+  const demoCount = trips.filter((t) => t.demo).length;
+
+  // cheapest route card: live UCS run for the route of your latest trip (default Bengaluru -> Mysuru)
+  const ref = trips[0], rf = ref?.from ?? 'bengaluru', rt = ref?.to ?? 'mysuru', rv = ref?.vehicleId ?? 'nexon', rs = ref?.startSocPct ?? 60;
+  const best = useMemo(() => planRoute({ from: rf, to: rt, vehicleId: rv, startSocPct: rs, reserveSocPct: 10, mode: 'cheapest' }), [rf, rt, rv, rs]);
+
+  const series: Record<Metric, { values: number[]; fmt: (n: number) => string; unit: string; label: string; color: string }> = {
+    trips: { values: b.map((x) => x.trips), fmt: (n) => String(n), unit: ' trips', label: 'Trips per month', color: '#22d3ee' },
+    cost: { values: b.map((x) => Math.round(x.cost)), fmt: (n) => `₹${n.toLocaleString('en-IN')}`, unit: '', label: 'Charging cost per month', color: '#a78bfa' },
+    km: { values: b.map((x) => Math.round(x.km)), fmt: (n) => `${n}`, unit: ' km', label: 'Distance per month', color: '#4ade80' },
+  };
+  const S = series[metric];
+  const recent = trips.slice(0, 3);
 
   return (
     <>
-      <h1 className="page-title">Dashboard</h1>
-      <p className="page-sub">Welcome back, Varun!</p>
-      <div className="grid4">
-        {stats.map(({ cls, Icon, c, l, v }) => (
-          <div key={l} className={`stat ${cls}`}><span className="ico"><Icon style={{ width: 20, height: 20, color: c }} /></span><span className="lbl">{l}</span><span className="val">{v}</span></div>
-        ))}
+      <div className="welcome">
+        <h1>Welcome back, {name}!</h1><span className="wave" aria-hidden>👋</span>
+        <p>Plan smarter. Drive greener.</p>
+        {demoCount > 0 && <div className="demo-chip">Showing {demoCount} demo trips (planned by the app&apos;s UCS engine, back-dated) <button type="button" onClick={clearDemoTrips}>Clear demo data</button></div>}
       </div>
-      <div className="grid2 mt">
-        <div className="card">
-          <div className="head"><h3>Your Recent Trip</h3><Link href="/planner">Plan new →</Link></div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 16, alignItems: 'center' }}>
-            <RouteMap path={recent.path} from={recent.from} to={recent.to} labels="none" />
-            <div>
-              <b style={{ fontSize: 17 }}>{getNode(recent.from)?.name} → {getNode(recent.to)?.name}</b>
-              <p className="hint" style={{ marginTop: 8 }}>📅 {new Date(recent.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
-              <p className="hint">🛣️ {recent.km} km</p>
-              <p className="hint">💰 {inr(recent.cost)}</p>
-              <span className="pill green" style={{ marginTop: 10 }}>{recent.mode === 'cheapest' ? 'Optimized' : recent.mode}</span>
-            </div>
+
+      <div className="dstats">
+        <div className="card dstat">
+          <div className="top"><span className="tile" style={{ background: 'linear-gradient(135deg,#2b7bff,#1d4ed8)' }}><PinIcon /></span><div><div className="lbl">Total Trips</div><div className="num"><span className="val">{trips.length}</span><Delta cur={cur.trips} prev={prev.trips} /></div></div></div>
+          <Spark values={b.map((x) => x.trips)} color="#22d3ee" />
+        </div>
+        <div className="card dstat">
+          <div className="top"><span className="tile" style={{ background: 'linear-gradient(135deg,#22c55e,#15803d)' }}><PlugIcon /></span><div><div className="lbl">Charging Stations</div><div className="num"><span className="val">{STATIONS.length}</span><span className="delta up" title="Currently marked available (sample data)">{avail} available</span></div></div></div>
+          <Spark values={prices} color="#4ade80" />
+        </div>
+        <div className="card dstat">
+          <div className="top"><span className="tile" style={{ background: 'linear-gradient(135deg,#8b5cf6,#6d28d9)' }}><RupeeIcon /></span><div><div className="lbl">Estimated Costs</div><div className="num"><span className="val">{inr(totalCost)}</span><Delta cur={cur.cost} prev={prev.cost} /></div></div></div>
+          <Spark values={b.map((x) => x.cost)} color="#c084fc" />
+        </div>
+        <div className="card dstat">
+          <div className="top"><span className="tile" style={{ background: 'linear-gradient(135deg,#d9c24a,#a3a312)' }}><LeafIcon /></span><div><div className="lbl" title={`Estimate: distance × ${PETROL_KG_PER_KM} kg/km (petrol car) minus the CO₂ of the electricity bought`}>CO₂ Saved</div><div className="num"><span className="val">{Math.round(totalSaved)} kg</span><Delta cur={cur.saved} prev={prev.saved} /></div></div></div>
+          <Spark values={b.map((x) => x.saved)} color="#facc15" />
+        </div>
+      </div>
+
+      <section className="card route-card" aria-label="Cheapest route available">
+        <div className="rc-left">
+          <h2><BoltIcon />Cheapest Route Available</h2>
+          {best.ok ? (
+            <>
+              <div className="rc-route"><span className="pin"><PinIcon />{getNode(rf)?.name}</span><span className="dash" /><span className="pin"><FlagIcon />{getNode(rt)?.name}</span></div>
+              <div className="rc-metrics">
+                <div><b className="green"><RupeeIcon style={{ color: '#4ade80' }} />{Math.round(best.totals.chargingCost).toLocaleString('en-IN')}</b><span>Charging Cost</span></div>
+                <div><b><TimerIcon />{fmtMin(best.totals.totalMin)}</b><span>Travel Time</span></div>
+                <div><b><RoadIcon />{best.totals.distanceKm} km</b><span>Distance</span></div>
+              </div>
+              <div className="rc-note">{getVehicle(rv)?.name} · {rs}% battery · {best.stops.length} charging stop{best.stops.length === 1 ? '' : 's'} · computed live by UCS</div>
+            </>
+          ) : <p className="hint">{best.reason}</p>}
+          <Link className="btn" href={`/planner?from=${rf}&to=${rt}&vehicle=${rv}&soc=${rs}`}>Plan New Trip <ChevronIcon style={{ width: 18, height: 18 }} /></Link>
+        </div>
+        <div className="rc-scene" aria-hidden><Hero3D variant="card" /></div>
+      </section>
+
+      <div className="dgrid3">
+        <section className="card">
+          <div className="head"><h3><ChartIcon />Trip Statistics</h3>
+            <select className="metric-sel" value={metric} onChange={(e) => setMetric(e.target.value as Metric)} aria-label="Chart metric"><option value="trips">Trips</option><option value="cost">Cost</option><option value="km">Distance</option></select></div>
+          {trips.length === 0 ? <EmptyState icon={<ChartIcon />} title="No statistics yet">Save trips from the planner to see monthly statistics.</EmptyState> : <LineChart labels={labels} values={S.values} color={S.color} format={S.fmt} unit={S.unit} />}
+          <p className="hint" style={{ textAlign: 'center' }}>{S.label} · last {MONTHS} months</p>
+        </section>
+
+        <section className="card">
+          <div className="head"><h3><HistoryIcon />Recent Trips</h3><Link href="/trips">View All →</Link></div>
+          {recent.length === 0 ? <EmptyState icon={<PinIcon />} title="No trips yet" action={<Link className="btn small" href="/planner">Plan a trip</Link>}>Your saved journeys appear here.</EmptyState> : recent.map((t, i) => (
+            <div key={t.id} className="rtrip" role="link" tabIndex={0} onClick={() => router.push(`/trips?open=${t.id}`)} onKeyDown={(e) => { if (e.key === 'Enter') router.push(`/trips?open=${t.id}`); }}>
+              <span className="pins"><PinIcon style={{ color: PIN_COLORS[i % 3] }} /></span>
+              <div className="who"><b>{getNode(t.from)?.name} → {getNode(t.to)?.name}</b><span>{new Date(t.createdAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })} · {getVehicle(t.vehicleId)?.name}</span></div>
+              <span className="price" style={{ background: PRICE_GRAD[i % 3] }}>{inr(t.plan.totals.chargingCost)}</span><ChevronIcon style={{ width: 18, height: 18, color: '#9db0de' }} />
+            </div>))}
+        </section>
+
+        <section className="card">
+          <div className="head"><h3><BoltIcon />Quick Actions</h3></div>
+          <div className="qa">
+            <Link href="/planner"><PinIcon />Plan Trip</Link><Link href="/stations"><PlugIcon />Find Stations</Link>
+            <Link href="/compare"><ScaleIcon />Compare Routes</Link><Link href="/agent"><BotIcon />Ask AI</Link>
           </div>
-        </div>
-        <div className="card">
-          <div className="head"><h3>Charging Cost Trend</h3><span className="pill blue">Recent weeks</span></div>
-          <Chart data={series} />
-        </div>
-      </div>
-      <div className="card mt">
-        <div className="head"><h3>Saved trips</h3>{trips.length > 0 && <button className="btn small ghost" onClick={() => { clearTrips(); setTrips([]); }}>Clear</button>}</div>
-        {trips.length ? (
-          <div className="tablewrap"><table className="t"><thead><tr><th>Trip</th><th>Mode</th><th>Distance</th><th>Cost</th><th>CO₂</th></tr></thead>
-            <tbody>{trips.map((t) => <tr key={t.id}><td><b>{getNode(t.from)?.name} → {getNode(t.to)?.name}</b></td><td>{t.mode}</td><td>{t.km} km</td><td>{inr(t.cost)}</td><td>{t.co2.toFixed(1)} kg</td></tr>)}</tbody></table></div>
-        ) : <p className="hint">Nothing saved yet. Plan a route and press “Save trip” — it will appear here and update the totals above. (Starting numbers are demo history.)</p>}
+        </section>
       </div>
     </>
   );

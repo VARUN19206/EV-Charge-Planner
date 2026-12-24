@@ -30,3 +30,26 @@ export function Logo({ size = 38 }: { size?: number }) {
     </svg>
   );
 }
+
+export const TrashIcon = mk(<><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13M9 7V4h6v3" /></>);
+export const SwapIcon = mk(<><path d="M7 4L3 8l4 4M3 8h14" /><path d="M17 20l4-4-4-4M21 16H7" /></>);
+export const PlusIcon = mk(<path d="M12 5v14M5 12h14" />);
+export const MinusIcon = mk(<path d="M5 12h14" />);
+export const FitIcon = mk(<><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></>);
+export const WarnIcon = mk(<><path d="M12 3l10 18H2L12 3z" /><path d="M12 10v5M12 18h.01" /></>);
+export const CheckIcon = mk(<path d="M4 12l5 5L20 6" />);
+export const SaveIcon = mk(<><path d="M5 3h12l3 3v15H5z" /><path d="M8 3v6h8V3M8 21v-7h8v7" /></>);
+export const HistoryIcon = mk(<><path d="M3 12a9 9 0 109-9 9 9 0 00-7 3.3L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>);
+export const InfoIcon = mk(<><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5h.01" /></>);
+export const ColumnsIcon = mk(<><rect x="3" y="4" width="7" height="16" rx="1.5" /><rect x="14" y="4" width="7" height="16" rx="1.5" /></>);
+export const StarIcon = mk(<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z" />);
+export const GaugeIcon = mk(<><path d="M4 18a9 9 0 1116 0" /><path d="M12 13l4-4" /><circle cx="12" cy="13" r="1" /></>);
+export const BookIcon = mk(<><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4z" /><path d="M5 17a3 3 0 013-3h11" /></>);
+export const ZapOffIcon = mk(<><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" /><path d="M3 3l18 18" /></>);
+export const ScaleIcon = mk(<><path d="M12 3v18M7 21h10" /><path d="M5 7h14" /><path d="M5 7l-3 7a3.5 3.5 0 006 0L5 7zM19 7l-3 7a3.5 3.5 0 006 0l-3-7z" /></>);
+export const FlagIcon = mk(<><path d="M5 21V4" /><path d="M5 4h12l-2 4 2 4H5" /></>);
+export const ChartIcon = mk(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>);
+export const RupeeIcon = mk(<><path d="M7 5h11M7 10h11M7 5c6 0 8 2 8 5s-3 5-8 5l7 5" /></>);
+export const ChevronIcon = mk(<path d="M9 6l6 6-6 6" />);
+export const RoadIcon = mk(<><path d="M8 21L10 3M16 21L14 3" /><path d="M12 5v2M12 11v2M12 17v2" /></>);
+export const TimerIcon = mk(<><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M9 2h6" /></>);

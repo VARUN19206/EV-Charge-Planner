@@ -1,19 +1,18 @@
 import { NextResponse } from 'next/server';
 import { compareModes } from '../../../lib/ucs';
+import { checkTripBody } from '../../../lib/validate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  let body: unknown;
+  try { body = await req.json(); } catch { return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 }); }
+  const c = checkTripBody(body);
+  if (!c.ok) return NextResponse.json({ error: c.error, suggestions: c.suggestions }, { status: 400 });
   try {
-    const b = await req.json();
-    if (!b?.from || !b?.to || !b?.vehicleId) return NextResponse.json({ error: 'from, to and vehicleId are required' }, { status: 400 });
-    const plans = compareModes({
-      from: String(b.from), to: String(b.to), vehicleId: String(b.vehicleId),
-      startSocPct: Number(b.startSocPct ?? 50), reserveSocPct: Number(b.reserveSocPct ?? 10),
-    });
-    return NextResponse.json({ plans });
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    return NextResponse.json({ plans: compareModes(c.base) });
+  } catch (e) {
+    return NextResponse.json({ error: `Planner failed: ${String(e).slice(0, 120)}` }, { status: 500 });
   }
 }
