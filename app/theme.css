@@ -166,3 +166,25 @@ code, .mono { color: #bcd3ff; }
 .usermenu .um-head { padding: 8px 10px 10px; display: flex; flex-direction: column; border-bottom: 1px solid rgba(255,255,255,.12); margin-bottom: 6px; } .usermenu .um-head span { color: var(--muted); font-size: 12.5px; word-break: break-all; }
 .usermenu button { width: 100%; text-align: left; background: transparent; border: 0; color: #fff; padding: 9px 10px; border-radius: 10px; cursor: pointer; font: inherit; } .usermenu button:hover { background: rgba(255,255,255,.1); }
 .authcard .sub { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 14px; }
+
+/* ---------- searchable place picker ---------- */
+.combo { position: relative; } .combo .input { width: 100%; padding-right: 40px; }
+.combo-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: transparent; border: 0; color: var(--muted); font-size: 16px; cursor: pointer; padding: 6px 8px; }
+.combo-list { position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 6px); max-height: 280px; overflow-y: auto; margin: 0; padding: 6px; list-style: none; border-radius: 14px; background: rgba(16,24,66,.97); border: 1px solid rgba(255,255,255,.2); box-shadow: 0 18px 50px rgba(3,8,35,.7); }
+.combo-list li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 9px 10px; border-radius: 9px; cursor: pointer; color: var(--ink); font-size: 14px; }
+.combo-list li em { font-style: normal; font-size: 11.5px; color: var(--muted); flex: none; }
+.combo-list li.hi { background: rgba(79,140,255,.3); } .combo-list li.sel span { color: #22d3ee; font-weight: 700; } .combo-list li.dis { opacity: .4; cursor: not-allowed; }
+.combo-empty { color: var(--muted); padding: 12px; font-size: 13.5px; }
+
+/* ---------- welcome / how to use ---------- */
+.howto { margin-top: 26px; } .howto h2, .land h2.sec { font-size: 26px; font-weight: 800; text-align: center; margin: 0 0 6px; } .howto .lead2 { text-align: center; color: var(--muted); margin: 0 0 18px; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; counter-reset: st; }
+.steps .st { padding: 20px 18px; position: relative; } .steps .st::before { counter-increment: st; content: counter(st); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; margin-bottom: 12px; font-weight: 800; background: linear-gradient(135deg, #4f8cff, #22d3ee); color: #fff; box-shadow: 0 6px 18px rgba(34,211,238,.35); }
+.steps .st b { display: block; font-size: 16px; margin-bottom: 4px; } .steps .st p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+.joincta { margin-top: 26px; padding: 26px; text-align: center; } .joincta h3 { font-size: 22px; margin: 0 0 6px; } .joincta p { color: var(--muted); margin: 0 0 16px; }
+.joincta .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.navcta { display: flex; gap: 10px; align-items: center; }
+.topnav .links a { text-decoration: none; }
+.steps .st { display: block; } .steps .st p { display: block; }
+.land .feat { margin-top: 30px; } .land .howto { margin-top: 44px; }
+.combo-list { min-width: 300px; }

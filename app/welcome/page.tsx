@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Logo, PinIcon, RouteIcon, CoinIcon, LeafIcon, ArrowIcon } from '../../components/Icons';
 import HeroArt from '../../components/HeroArt';
+import AuthCTA from '../../components/AuthCTA';
 import { EDGES, KARNATAKA_DISTRICTS, NODES, STATIONS, VEHICLES } from '../../lib/data';
 
 const FEATURES = [
@@ -12,14 +13,14 @@ const FEATURES = [
 
 export default function Landing() {
   return (
-    <div className="land">
+    <div className="land" id="top">
       <header className="topnav">
         <Link href="/welcome" className="logo"><Logo /> EV Charge Planner</Link>
         <nav className="links">
-          <Link href="/welcome" className="active">Home</Link><Link href="/planner">Planner</Link><Link href="/dashboard">Dashboard</Link><Link href="/about">About</Link>
+          <a href="#top" className="active">Home</a><a href="#features">Features</a><a href="#how-to-use">How to use</a>
         </nav>
         <span className="sp" />
-        <Link href="/login" className="btn small">Sign in</Link>
+        <div className="navcta"><AuthCTA variant="nav" /></div>
       </header>
 
       <section className="hero v2">
@@ -27,18 +28,33 @@ export default function Landing() {
         <div className="copy">
           <h1>Plan Your EV Charging Journey <em>Smarter</em> &amp; Greener</h1>
           <p className="lead">An agentic AI planner that finds the cheapest charging stops for your trip using Uniform Cost Search, then explains its decision. Covers all {KARNATAKA_DISTRICTS.length} Karnataka districts and key routes across South &amp; West India.</p>
-          <div className="cta">
-            <Link href="/planner" className="btn">Get Started <ArrowIcon style={{ width: 16, height: 16 }} /></Link>
-            <Link href="/agent" className="btn outline">Ask the AI Assistant</Link>
-          </div>
+          <AuthCTA />
         </div>
         <div className="art"><HeroArt /></div>
       </section>
 
-      <section className="feat">
+      <section className="feat" id="features">
         {FEATURES.map(({ Icon, color, t, d }) => (
           <div className="f" key={t}><div className="ic"><Icon style={{ width: 30, height: 30, color }} /></div><b>{t}</b><span>{d}</span></div>
         ))}
+      </section>
+
+      <section className="howto" id="how-to-use">
+        <h2>How to use EV Charge Planner</h2>
+        <p className="lead2">Five quick steps from sign-up to your cheapest charging plan.</p>
+        <div className="steps">
+          <div className="card st"><b>Create an account</b><p>Register with your email and a password, then sign in. Your trips are saved in your browser.</p></div>
+          <div className="card st"><b>Choose your trip</b><p>Open <b style={{ display: 'inline' }}>Trip Planner</b>. Type a start and destination (try “s” to see places starting with S), pick your EV and current battery.</p></div>
+          <div className="card st"><b>Pick a journey type</b><p>Cheapest, Fastest or Eco-friendly. The planner searches every road and charging-stop combination for the best fit.</p></div>
+          <div className="card st"><b>Read the plan</b><p>See charging stops on the map, the cost, time, CO₂ and a plain-language reason for the recommendation. Save it to Trip History.</p></div>
+          <div className="card st"><b>Ask the AI Assistant</b><p>Type a question like “Can I reach Mysuru with 30% battery?” or use Route Comparison and Charging Stations to explore more.</p></div>
+        </div>
+      </section>
+
+      <section className="card joincta">
+        <h3>Ready to plan your first trip?</h3>
+        <p>Free to use. Sign in to open your dashboard, or create an account in under a minute.</p>
+        <AuthCTA variant="bottom" />
       </section>
 
       <section className="stats-strip">

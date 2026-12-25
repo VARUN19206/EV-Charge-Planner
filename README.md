@@ -53,3 +53,7 @@ Pages: `/login`, `/register`, `/forgot-password`. All app pages require a sessio
 **Honest scope:** there is no database or mail server, so accounts live in the browser's localStorage (`lib/auth.ts`). Passwords are hashed with PBKDF2-SHA256 (150k iterations, random salt) and never stored as text. Forgot-password uses a security question instead of an email link. Accounts do not sync between browsers/devices. For real multi-user auth, replace `lib/auth.ts` with NextAuth/Clerk/Supabase + a database.
 
 **Gemini model names:** Google retires model names. The agent tries `GEMINI_MODEL` (optional env var), then `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-2.0-flash`, then asks Google which models your key can use. If all fail, the rule-based assistant answers (same planner tools).
+
+## UI notes
+- `/` redirects to the public home page `/welcome` (features, how-to-use, Sign in / Create account). Signed-in visitors see "Open dashboard".
+- Place pickers (`components/PlaceSelect.tsx`) are searchable: type "s" to list places starting with S (then word-start, alias and partial matches); arrow keys + Enter work.

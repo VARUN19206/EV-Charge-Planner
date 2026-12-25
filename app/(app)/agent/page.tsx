@@ -40,7 +40,6 @@ function RunView({ run, onReply }: { run: AgentRun; onReply: (t: string) => void
   return (
     <>
       <div className="answer">{run.answer}</div>
-      {run.note && <div className="hint" style={{ marginTop: 8 }}>{run.note}</div>}
       {plan?.ok && (
         <div style={{ marginTop: 12 }}>
           <RouteMap path={plan.path} legs={plan.legs} stops={plan.stops.map((s) => ({ node: s.node }))} from={plan.from} to={plan.to} showStations compact />
@@ -54,19 +53,6 @@ function RunView({ run, onReply }: { run: AgentRun; onReply: (t: string) => void
       {run.alternatives && <div style={{ marginTop: 12 }}><CompareTable plans={run.alternatives} /></div>}
       {run.stations && run.stations.length > 0 && <><Stations rows={run.stations} /><div style={{ marginTop: 6 }}><SampleBadge /></div></>}
       {run.explanation && <ul className="expl">{run.explanation.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>}
-      {run.steps.length > 0 && (
-        <details>
-          <summary>How I worked this out ({run.steps.length} steps · {run.engine})</summary>
-          <div className="tl" style={{ marginTop: 10 }}>
-            {run.steps.map((s, i) => (
-              <div className="s" key={i}>
-                <span className="dot" style={{ background: s.kind === 'tool' ? '#1f63e6' : s.kind === 'observe' ? '#16a34a' : s.kind === 'answer' ? '#7c3aed' : '#94a3b8' }}>{i + 1}</span>
-                <div className="body"><b>{s.title}</b>{s.detail && <div className="hint">{s.detail}</div>}
-                  {s.tool && <div className="mono">{s.tool}({JSON.stringify(s.input)})</div>}</div>
-              </div>))}
-          </div>
-        </details>
-      )}
       {run.quickReplies && run.quickReplies.length > 0 && <div className="chips">{run.quickReplies.map((q) => <button key={q} type="button" className="chip" onClick={() => onReply(q)}>{q}</button>)}</div>}
     </>
   );
@@ -79,7 +65,6 @@ export default function AgentPage() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [engine, setEngine] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [msgs, loading]);
 
@@ -93,10 +78,10 @@ export default function AgentPage() {
     setLoading(false);
     if (!r.ok) { setError(r.error); return; }
     bumpStat('agentQueries');
-    setSlots({ ...r.data.slots }); setEngine(r.data.engine);
+    setSlots({ ...r.data.slots });
     setMsgs((m) => [...m, { role: 'bot', text: r.data.answer, run: r.data }]);
   };
-  const reset = () => { setMsgs([]); setSlots({}); setError(''); setEngine(''); };
+  const reset = () => { setMsgs([]); setSlots({}); setError(''); };
 
   return (
     <>
@@ -130,12 +115,10 @@ export default function AgentPage() {
             {[['From', slots.from ? getNode(slots.from)?.name : undefined], ['To', slots.to ? getNode(slots.to)?.name : undefined], ['EV', slots.vehicleId ? getVehicle(slots.vehicleId)?.name : undefined],
               ['Battery', slots.socPct !== undefined ? `${slots.socPct}%` : undefined], ['Reserve', slots.reservePct !== undefined ? `${slots.reservePct}%` : undefined], ['Journey type', slots.mode ? MODE_SHORT[slots.mode] : undefined]].map(([k, v]) => (
               <div className="slotrow" key={k as string}><span>{k}</span><b>{v ?? <span style={{ color: '#b0b9cf', fontWeight: 400 }}>not set</span>}</b></div>))}
-            {engine && <p className="hint" style={{ marginTop: 10 }}>Engine: <span className="pill purple">{engine}</span></p>}
           </div>
           <div className="card">
             <div className="head"><h3>Try asking</h3></div>
             <div className="chips" style={{ marginTop: 0 }}>{EXAMPLES.map((e) => <button key={e} type="button" className="chip" onClick={() => send(e)}>{e}</button>)}</div>
-            <p className="hint" style={{ marginTop: 12 }}>Without a Gemini or Claude API key the assistant runs in rule-based mode. It still calls the same planner functions.</p>
           </div>
         </div>
       </div>
